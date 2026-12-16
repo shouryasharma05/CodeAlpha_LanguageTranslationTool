@@ -1,0 +1,4 @@
+/.env
+/translations.db
+/venv
+/__pycache__
