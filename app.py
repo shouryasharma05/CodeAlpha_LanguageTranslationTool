@@ -84,8 +84,20 @@ if "translation_source" not in st.session_state:
     st.session_state.translation_source = ""
 
 
+def _get_secret_key() -> str:
+    try:
+        return str(st.secrets.get("GEMINI_API_KEY", ""))
+    except Exception:
+        return ""
+
+
 def resolve_api_key() -> str:
-    api_key = (os.getenv("GEMINI_API_KEY") or st.session_state.get("custom_api_key") or "").strip()
+    api_key = (
+        os.getenv("GEMINI_API_KEY")
+        or _get_secret_key()
+        or st.session_state.get("custom_api_key")
+        or ""
+    ).strip()
     if not api_key:
         raise ValueError("Missing GEMINI_API_KEY.")
     return api_key
@@ -133,7 +145,6 @@ def stream_gemini_translation(
                 return full_text, model_name
         except Exception as exc:
             last_error = exc
-            # Fail over immediately to the next model with zero sleep delay
             continue
 
     raise last_error if last_error else RuntimeError("All models failed to respond.")
@@ -168,18 +179,23 @@ def swap_languages() -> None:
             st.session_state.translation_source = ""
 
 
+has_env_key = bool((os.getenv("GEMINI_API_KEY") or "").strip())
+has_secret_key = bool(_get_secret_key().strip())
+
 # --- Sidebar: Config & SQLite History ---
 with st.sidebar:
     st.header("Configuration")
-    if not os.getenv("GEMINI_API_KEY"):
-        st.warning("No `.env` API key detected.")
+    if has_env_key:
+        st.success("Gemini API Key loaded from `.env`")
+    elif has_secret_key:
+        st.success("Gemini API Key loaded from deployment secrets")
+    else:
+        st.warning("No `.env` or deployment secret API key detected.")
         st.session_state.custom_api_key = st.text_input(
             "Enter Gemini API Key",
             type="password",
-            help="Get a key from Google AI Studio",
+            help="Get a key from Google AI Studio or add GEMINI_API_KEY in app secrets",
         )
-    else:
-        st.success("Gemini API Key loaded from `.env`")
 
     st.markdown("---")
     st.subheader("🕘 Recent History (SQLite)")
@@ -257,7 +273,6 @@ with btn_col2:
         reset_audio_state()
         st.rerun()
 
-# Output container placed upfront so streaming renders directly into it
 output_container = st.container()
 
 if translate_clicked:
@@ -309,7 +324,7 @@ if translate_clicked:
                 )
                 st.rerun()
             except ValueError as ve:
-                st.error(f"Configuration error: {ve} Set `GEMINI_API_KEY` in `.env` or the sidebar.")
+                st.error(f"Configuration error: {ve} Add `GEMINI_API_KEY` to `.env`, app secrets, or the sidebar.")
             except Exception as exc:
                 st.error(f"Translation failed: {exc}")
 
